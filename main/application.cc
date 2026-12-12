@@ -281,6 +281,7 @@ void Application::Run() {
 
         if (bits & MAIN_EVENT_VAD_CHANGE) {
             if (GetDeviceState() == kDeviceStateListening) {
+                clock_ticks_ = 0;
                 auto led = Board::GetInstance().GetLed();
                 led->OnStateChanged();
             }
@@ -299,6 +300,14 @@ void Application::Run() {
             clock_ticks_++;
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
+
+            if (GetDeviceState() == kDeviceStateListening && clock_ticks_ >= 5) {
+                ESP_LOGI(TAG, "Listening timeout (5s), closing audio channel locally");
+                if (protocol_) {
+                    protocol_->CloseAudioChannel();
+                }
+                SetDeviceState(kDeviceStateIdle);
+            }
 
             // Print debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
@@ -983,6 +992,10 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
         return;
     }
 
+#if !CONFIG_SEND_WAKE_WORD_DATA
+    audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
+#endif
+    
     if (!protocol_->IsAudioChannelOpened()) {
         // Schedule to let the state change be processed first (UI update),
         // then continue with OpenAudioChannel which may block for ~1 second
@@ -1025,7 +1038,7 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
 #else
     // Set flag to play popup sound after state changes to listening
     // (PlaySound here would be cleared by ResetDecoder in EnableVoiceProcessing)
-    play_popup_on_listening_ = true;
+    //play_popup_on_listening_ = true;
     SetListeningMode(GetDefaultListeningMode());
 #endif
 }
