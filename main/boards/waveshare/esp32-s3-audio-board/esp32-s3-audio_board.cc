@@ -18,6 +18,9 @@
 #include "esp_video.h"
 #include "led/circular_strip.h"
 #include "esp_lcd_jd9853.h"
+#include <esp_http_server.h>
+#include <esp_netif.h>
+#include <cstdlib>
 
 #define TAG "waveshare_s3_audio_board"
 
@@ -195,6 +198,80 @@ private:
         camera_ = new EspVideo(video_config);
 
     }
+    static esp_err_t HttpRootHandler(httpd_req_t* req) {
+        auto codec = Board::GetInstance().GetAudioCodec();
+        char html[1024];
+        snprintf(html, sizeof(html),
+            "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>Xiaozhi Audio</title>"
+            "<style>body{font-family:sans-serif;padding:20px;max-width:400px;margin:auto}"
+            "input{width:100%%;height:40px}</style></head><body>"
+            "<h2>Waveshare Audio Control</h2>"
+            "<p>Volume: <span id='v'>%d</span></p>"
+            "<input type='range' min='0' max='100' value='%d' "
+            "onchange=\"fetch('/set?vol='+this.value);document.getElementById('v').innerText=this.value\">"
+            "<p>Mic Gain (dB): <span id='g'>%.1f</span></p>"
+            "<input type='range' min='0' max='37' step='1' value='%.0f' "
+            "onchange=\"fetch('/set?gain='+this.value);document.getElementById('g').innerText=this.value\">"
+            "</body></html>",
+            codec->output_volume(), codec->output_volume(),
+            codec->input_gain(), codec->input_gain());
+        httpd_resp_set_type(req, "text/html");
+        return httpd_resp_send(req, html, HTTPD_RESP_USE_STRLEN);
+    }
+
+    static esp_err_t HttpSetHandler(httpd_req_t* req) {
+        char buf[64];
+        char param[16];
+        auto codec = Board::GetInstance().GetAudioCodec();
+        if (httpd_req_get_url_query_str(req, buf, sizeof(buf)) == ESP_OK) {
+            if (httpd_query_key_value(buf, "vol", param, sizeof(param)) == ESP_OK) {
+                int vol = std::atoi(param);
+                if (vol < 0) vol = 0;
+                if (vol > 100) vol = 100;
+                codec->SetOutputVolume(vol);
+            }
+            if (httpd_query_key_value(buf, "gain", param, sizeof(param)) == ESP_OK) {
+                float gain = std::atof(param);
+                if (gain < 0.0f) gain = 0.0f;
+                if (gain > 37.5f) gain = 37.5f;
+                codec->SetInputGain(gain);
+            }
+        }
+        char resp[64];
+        snprintf(resp, sizeof(resp), "{\"vol\":%d,\"gain\":%.1f}",
+                 codec->output_volume(), codec->input_gain());
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_send(req, resp, HTTPD_RESP_USE_STRLEN);
+    }
+
+    void StartWebControlServer() {
+        xTaskCreate([](void* arg) {
+            esp_netif_ip_info_t ip_info;
+            while (true) {
+                esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+                if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(1000));
+            }
+            httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+            config.server_port = 8080;
+            config.ctrl_port = 32769;
+            httpd_handle_t server = nullptr;
+            while (httpd_start(&server, &config) != ESP_OK) {
+                vTaskDelay(pdMS_TO_TICKS(2000));
+            }
+            httpd_uri_t root_uri = { .uri = "/", .method = HTTP_GET, .handler = HttpRootHandler, .user_ctx = nullptr };
+            httpd_uri_t set_uri = { .uri = "/set", .method = HTTP_GET, .handler = HttpSetHandler, .user_ctx = nullptr };
+            httpd_register_uri_handler(server, &root_uri);
+            httpd_register_uri_handler(server, &set_uri);
+            ESP_LOGI(TAG, "Web audio control server started on port 8080");
+            vTaskDelete(nullptr);
+        }, "web_ctrl", 4096, nullptr, 3, nullptr);
+    }
+
 public:
     CustomBoard() :
         boot_button_(BOOT_BUTTON_GPIO) {
@@ -209,6 +286,7 @@ public:
         #endif
         InitializeCamera();
         GetBacklight()->RestoreBrightness();
+        StartWebControlServer();
     }
 
     virtual Led* GetLed() override {
