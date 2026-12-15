@@ -196,7 +196,9 @@ esp_timer_handle_t g_alarm_ring_timer = nullptr;
 std::string g_timer_reminder_msg;
 std::mutex g_timer_mutex;
 int g_alarm_ring_count = 0;
+int g_alarm_target_volume = -1;
 int g_original_volume = -1;
+
 
 void StopAlarmRinging() {
     if (g_alarm_ring_timer != nullptr && esp_timer_is_active(g_alarm_ring_timer)) {
@@ -251,12 +253,19 @@ void OnLocalTimerExpired(void* arg) {
         auto& app = Application::GetInstance();
         auto codec = Board::GetInstance().GetAudioCodec();
 
-        // 1. 記住原本音量，並將鬧鐘音量自動調高到 80%（如果原本已經大過 80% 就保持）
-        if (codec) {
-            int current_vol = codec->output_volume();
-            g_original_volume = current_vol;
-            if (current_vol < 80) {
-                codec->SetOutputVolume(80);
+        int target_vol = -1;
+     {
+         std::lock_guard<std::mutex> lock(g_timer_mutex);
+         target_vol = g_alarm_target_volume;
+     }
+
+     if (codec) {
+         int current_vol = codec->output_volume();
+         g_original_volume = current_vol;
+         if (target_vol >= 0 && target_vol <= 100) {
+             codec->SetOutputVolume(target_vol);
+         } else if (current_vol < 80) {
+             codec->SetOutputVolume(80);
             }
         }
 
@@ -291,10 +300,13 @@ ToolResult StartLocalTimer(const PropertyList& properties) {
     if (message.empty()) {
         message = "夠鐘喇！";
     }
+    
+    int volume = properties["volume"].value<int>();
 
     {
         std::lock_guard<std::mutex> lock(g_timer_mutex);
         g_timer_reminder_msg = message;
+        g_alarm_target_volume = volume;
         if (g_local_timer == nullptr) {
             esp_timer_create_args_t timer_args = {
                 .callback = &OnLocalTimerExpired,
@@ -480,14 +492,17 @@ void McpServer::AddCommonTools() {
     }
 
     AddTool("self.timer.start",
-            "Start a local countdown timer on the device. When the time is up, the device plays "
+            "Start a local countdown timer or alarm on the device. When the time is up, the device plays "
             "an alert sound locally and speaks the reminder message aloud.\n"
             "Args:\n"
             "  `seconds`: Countdown duration in seconds (1 to 86400).\n"
-            "  `message`: Short Cantonese reminder message to speak when time is up (e.g. '夠鐘熄火喇！', '時間到，記得飲水！').",
+            "  `message`: Short Cantonese reminder message to speak when time is up (e.g. '夠鐘熄火喇！', '時間到，記得飲水！').\n"
+            "  `volume`: Optional alarm volume (0 to 100). Pass -1 if the user did not specify a volume.",
             PropertyList({Property("seconds", kPropertyTypeInteger, 1, 86400),
-                          Property("message", kPropertyTypeString)}),
+                          Property("message", kPropertyTypeString),
+                          Property("volume", kPropertyTypeInteger, -1, 100)}),
             StartLocalTimer);
+
 
     AddTool("self.timer.cancel",
             "Cancel the currently running local countdown timer on the device.",
