@@ -216,13 +216,9 @@ ToolResult StartLocalTimer(const PropertyList& properties) {
         return std::unexpected("Seconds must be between 1 and 86400");
     }
 
-    std::string message = "夠鐘喇！";
-    try {
-        auto custom_msg = properties["message"].value<std::string>();
-        if (!custom_msg.empty()) {
-            message = custom_msg;
-        }
-    } catch (...) {
+    std::string message = properties["message"].value<std::string>();
+    if (message.empty()) {
+        message = "夠鐘喇！";
     }
 
     {
