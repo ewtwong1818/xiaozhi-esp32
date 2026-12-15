@@ -190,23 +190,89 @@ void SetFirecrawlToolEnabled(McpServer& server, bool enabled) {
                    SearchFirecrawl);
 }
 
-// ================= 本地倒數計時器開始 =================
+// ================= 完整現實鬧鐘／倒數計時器開始 =================
 esp_timer_handle_t g_local_timer = nullptr;
+esp_timer_handle_t g_alarm_ring_timer = nullptr;
 std::string g_timer_reminder_msg;
 std::mutex g_timer_mutex;
+int g_alarm_ring_count = 0;
+int g_original_volume = -1;
+
+void StopAlarmRinging() {
+    if (g_alarm_ring_timer != nullptr && esp_timer_is_active(g_alarm_ring_timer)) {
+        esp_timer_stop(g_alarm_ring_timer);
+    }
+    g_alarm_ring_count = 0;
+    if (g_original_volume >= 0) {
+        auto codec = Board::GetInstance().GetAudioCodec();
+        if (codec) {
+            codec->SetOutputVolume(g_original_volume);
+        }
+        g_original_volume = -1;
+    }
+}
+
+void OnAlarmRingTick(void* arg) {
+    Application::GetInstance().Schedule([]() {
+        auto& app = Application::GetInstance();
+        // 如果用戶已經喚醒小智（唔再係待機狀態），或者已經響夠 18 次（約 60 秒）
+        if (app.GetDeviceState() != kDeviceStateIdle || g_alarm_ring_count >= 18) {
+            bool woken_up_by_user = (app.GetDeviceState() != kDeviceStateIdle);
+            StopAlarmRinging();
+
+            // 如果係用戶叫醒「小愛同學」打斷鬧鐘，就由小智用廣東話講出提醒內容
+            if (woken_up_by_user) {
+                std::string msg;
+                {
+                    std::lock_guard<std::mutex> lock(g_timer_mutex);
+                    msg = g_timer_reminder_msg;
+                }
+                if (!msg.empty()) {
+                    std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講早晨並提醒佢：" + msg;
+                    app.WakeWordInvoke(prompt);
+                }
+            }
+            return;
+        }
+
+        // 仲係待機無人應，繼續循環播放你首 3 秒電子鬧鐘鈴聲
+        g_alarm_ring_count++;
+        app.PlaySound(Lang::Sounds::OGG_ALARM);
+    });
+}
 
 void OnLocalTimerExpired(void* arg) {
-    std::string msg;
-    {
-        std::lock_guard<std::mutex> lock(g_timer_mutex);
-        msg = g_timer_reminder_msg;
-    }
-
-    Application::GetInstance().Schedule([msg]() {
+    Application::GetInstance().Schedule([]() {
         auto& app = Application::GetInstance();
-        app.PlaySound(Lang::Sounds::OGG_POPUP);
-        std::string prompt = "請直接用自然親切嘅香港廣東話大聲提醒用戶：" + msg;
-        app.WakeWordInvoke(prompt);
+        auto codec = Board::GetInstance().GetAudioCodec();
+
+        // 1. 記住原本音量，並將鬧鐘音量自動調高到 80%（如果原本已經大過 80% 就保持）
+        if (codec) {
+            int current_vol = codec->output_volume();
+            g_original_volume = current_vol;
+            if (current_vol < 80) {
+                codec->SetOutputVolume(80);
+            }
+        }
+
+        // 2. 立刻響第一輪鬧鐘鈴聲（3 秒）
+        g_alarm_ring_count = 1;
+        app.PlaySound(Lang::Sounds::OGG_ALARM);
+
+        // 3. 啟動每 3.5 秒循環響鬧定時器（最長響約 60 秒，或直到你叫「小愛同學」/按鍵停止）
+        if (g_alarm_ring_timer == nullptr) {
+            esp_timer_create_args_t ring_args = {
+                .callback = &OnAlarmRingTick,
+                .arg = nullptr,
+                .dispatch_method = ESP_TIMER_TASK,
+                .name = "alarm_ring_loop",
+                .skip_unhandled_events = false,
+            };
+            esp_timer_create(&ring_args, &g_alarm_ring_timer);
+        } else {
+            esp_timer_stop(g_alarm_ring_timer);
+        }
+        esp_timer_start_periodic(g_alarm_ring_timer, 3500000ULL);  // 3.5 秒循環一次
     });
 }
 
@@ -241,19 +307,25 @@ ToolResult StartLocalTimer(const PropertyList& properties) {
         esp_timer_start_once(g_local_timer, static_cast<uint64_t>(seconds) * 1000000ULL);
     }
 
-    return "Timer started for " + std::to_string(seconds) + " seconds. Reminder: " + message;
+    return "Alarm/Timer set for " + std::to_string(seconds) + " seconds. Reminder: " + message;
 }
 
 ToolResult CancelLocalTimer(const PropertyList& properties) {
     std::lock_guard<std::mutex> lock(g_timer_mutex);
+    bool stopped = false;
     if (g_local_timer != nullptr && esp_timer_is_active(g_local_timer)) {
         esp_timer_stop(g_local_timer);
-        return "Timer cancelled successfully.";
+        stopped = true;
     }
-    return "No active timer to cancel.";
+    Application::GetInstance().Schedule([]() {
+        StopAlarmRinging();
+    });
+    if (stopped) {
+        return "Alarm/Timer cancelled successfully.";
+    }
+    return "Stopped ringing or no active timer found.";
 }
-// ================= 本地倒數計時器結束 =================
-
+// ================= 完整現實鬧鐘／倒數計時器結束 =================
 
 }  // namespace
 
