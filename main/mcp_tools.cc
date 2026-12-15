@@ -218,34 +218,35 @@ void OnAlarmRingTick(void* arg) {
     Application::GetInstance().Schedule([]() {
         auto& app = Application::GetInstance();
         bool woken_up_by_user = (app.GetDeviceState() != kDeviceStateIdle);
-        // 響夠 32 個 ticks（約 6.4 秒，即兩輪嗶嗶聲），或者用戶中途叫醒/按鍵，就停止鈴聲並主動講提醒
-        if (woken_up_by_user || g_alarm_ring_ticks >= 32) {
+        // 真鬧鐘模式：一路循環響鈴（最長 5 分鐘 = 1500 ticks），直到你叫「小愛同學」或者按鍵叫停佢先停！
+        if (woken_up_by_user || g_alarm_ring_ticks >= 1500) {
             StopAlarmRinging();
 
-            std::string msg;
-            {
-                std::lock_guard<std::mutex> lock(g_timer_mutex);
-                msg = g_timer_reminder_msg;
-            }
-            if (!msg.empty()) {
-                if (woken_up_by_user) {
-                    app.StopListening();
-                    app.SetDeviceState(kDeviceStateIdle);
-                    vTaskDelay(pdMS_TO_TICKS(300));
+            if (woken_up_by_user) {
+                std::string msg;
+                {
+                    std::lock_guard<std::mutex> lock(g_timer_mutex);
+                    msg = g_timer_reminder_msg;
                 }
-                std::string prompt = "夠鐘喇，請直接用自然親切嘅香港廣東話大聲提醒用戶：" + msg;
-                app.WakeWordInvoke(prompt);
+                if (!msg.empty()) {
+                    app.SetDeviceState(kDeviceStateIdle);
+                    vTaskDelay(pdMS_TO_TICKS(200));
+                    std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講「Hi，起咗身喇！」並提醒佢：" + msg;
+
+                    app.WakeWordInvoke(prompt);
+                }
             }
             return;
         }
 
-        // 每 18 個 ticks（3.6 秒）播一次 3 秒電子鬧鐘聲
-        if (g_alarm_ring_ticks % 18 == 0) {
+        // 每 22 個 ticks（播 3 秒鈴聲 + 留 1.4 秒靜音空隙畀你叫「小愛同學」）一路循環響落去
+        if (g_alarm_ring_ticks % 22 == 0) {
             app.PlaySound(Lang::Sounds::OGG_ALARM);
         }
         g_alarm_ring_ticks++;
     });
 }
+
 
 
 void OnLocalTimerExpired(void* arg) {
