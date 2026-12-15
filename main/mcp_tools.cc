@@ -4,6 +4,10 @@
 #include <esp_log.h>
 #include <nvs.h>
 
+#include <esp_timer.h>
+#include <mutex>
+#include "assets/lang_config.h"
+
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -186,6 +190,75 @@ void SetFirecrawlToolEnabled(McpServer& server, bool enabled) {
                    SearchFirecrawl);
 }
 
+// ================= 本地倒數計時器開始 =================
+esp_timer_handle_t g_local_timer = nullptr;
+std::string g_timer_reminder_msg;
+std::mutex g_timer_mutex;
+
+void OnLocalTimerExpired(void* arg) {
+    std::string msg;
+    {
+        std::lock_guard<std::mutex> lock(g_timer_mutex);
+        msg = g_timer_reminder_msg;
+    }
+
+    Application::GetInstance().Schedule([msg]() {
+        auto& app = Application::GetInstance();
+        app.PlaySound(Lang::Sounds::OGG_POPUP);
+        std::string prompt = "請直接用自然親切嘅香港廣東話大聲提醒用戶：" + msg;
+        app.WakeWordInvoke(prompt);
+    });
+}
+
+ToolResult StartLocalTimer(const PropertyList& properties) {
+    int seconds = properties["seconds"].value<int>();
+    if (seconds <= 0 || seconds > 86400) {
+        return std::unexpected("Seconds must be between 1 and 86400");
+    }
+
+    std::string message = "夠鐘喇！";
+    try {
+        auto custom_msg = properties["message"].value<std::string>();
+        if (!custom_msg.empty()) {
+            message = custom_msg;
+        }
+    } catch (...) {
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(g_timer_mutex);
+        g_timer_reminder_msg = message;
+        if (g_local_timer == nullptr) {
+            esp_timer_create_args_t timer_args = {
+                .callback = &OnLocalTimerExpired,
+                .arg = nullptr,
+                .dispatch_method = ESP_TIMER_TASK,
+                .name = "local_countdown_timer",
+                .skip_unhandled_events = false,
+            };
+            if (esp_timer_create(&timer_args, &g_local_timer) != ESP_OK) {
+                return std::unexpected("Failed to create timer");
+            }
+        } else {
+            esp_timer_stop(g_local_timer);
+        }
+        esp_timer_start_once(g_local_timer, static_cast<uint64_t>(seconds) * 1000000ULL);
+    }
+
+    return "Timer started for " + std::to_string(seconds) + " seconds. Reminder: " + message;
+}
+
+ToolResult CancelLocalTimer(const PropertyList& properties) {
+    std::lock_guard<std::mutex> lock(g_timer_mutex);
+    if (g_local_timer != nullptr && esp_timer_is_active(g_local_timer)) {
+        esp_timer_stop(g_local_timer);
+        return "Timer cancelled successfully.";
+    }
+    return "No active timer to cancel.";
+}
+// ================= 本地倒數計時器結束 =================
+
+
 }  // namespace
 
 bool McpTools::HasTavilyApiKey() {
@@ -332,6 +405,22 @@ void McpServer::AddCommonTools() {
     if (McpTools::HasFirecrawlApiKey()) {
         SetFirecrawlToolEnabled(*this, true);
     }
+
+    AddTool("self.timer.start",
+            "Start a local countdown timer on the device. When the time is up, the device plays "
+            "an alert sound locally and speaks the reminder message aloud.\n"
+            "Args:\n"
+            "  `seconds`: Countdown duration in seconds (1 to 86400).\n"
+            "  `message`: Short Cantonese reminder message to speak when time is up (e.g. '夠鐘熄火喇！', '時間到，記得飲水！').",
+            PropertyList({Property("seconds", kPropertyTypeInteger, 1, 86400),
+                          Property("message", kPropertyTypeString)}),
+            StartLocalTimer);
+
+    AddTool("self.timer.cancel",
+            "Cancel the currently running local countdown timer on the device.",
+            PropertyList(),
+            CancelLocalTimer);
+
 
     // Restore the original tools list to the end of the tools list
     std::lock_guard lock(tools_mutex_);
