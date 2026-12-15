@@ -195,7 +195,7 @@ esp_timer_handle_t g_local_timer = nullptr;
 esp_timer_handle_t g_alarm_ring_timer = nullptr;
 std::string g_timer_reminder_msg;
 std::mutex g_timer_mutex;
-int g_alarm_ring_count = 0;
+int g_alarm_ring_ticks = 0;
 int g_alarm_target_volume = -1;
 int g_original_volume = -1;
 
@@ -204,7 +204,7 @@ void StopAlarmRinging() {
     if (g_alarm_ring_timer != nullptr && esp_timer_is_active(g_alarm_ring_timer)) {
         esp_timer_stop(g_alarm_ring_timer);
     }
-    g_alarm_ring_count = 0;
+    g_alarm_ring_ticks = 0;
     if (g_original_volume >= 0) {
         auto codec = Board::GetInstance().GetAudioCodec();
         if (codec) {
@@ -271,7 +271,7 @@ void OnLocalTimerExpired(void* arg) {
         }
 
         // 2. 立刻響第一輪鬧鐘鈴聲（3 秒）
-        g_alarm_ring_count = 1;
+        g_alarm_ring_ticks = 1;
         app.PlaySound(Lang::Sounds::OGG_ALARM);
 
         // 3. 啟動每 3.5 秒循環響鬧定時器（最長響約 60 秒，或直到你叫「小愛同學」/按鍵停止）
@@ -287,7 +287,7 @@ void OnLocalTimerExpired(void* arg) {
         } else {
             esp_timer_stop(g_alarm_ring_timer);
         }
-        esp_timer_start_periodic(g_alarm_ring_timer, 3500000ULL);  // 3.5 秒循環一次
+        esp_timer_start_periodic(g_alarm_ring_timer, 200000ULL);  // 0.2  秒循環一次
     });
 }
 
