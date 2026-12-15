@@ -229,10 +229,10 @@ void OnAlarmRingTick(void* arg) {
                     msg = g_timer_reminder_msg;
                 }
                 if (!msg.empty()) {
-                    app.SetDeviceState(kDeviceStateIdle);
-                    vTaskDelay(pdMS_TO_TICKS(200));
+                    // 先中止當前聆聽狀態，等 0.8 秒讓音訊通道完全排空，再觸發雲端開口講廣東話
+                    app.AbortSpeaking(kAbortReasonNone);
+                    vTaskDelay(pdMS_TO_TICKS(800));
                     std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講「Hi，起咗身喇！」並提醒佢：" + msg;
-
                     app.WakeWordInvoke(prompt);
                 }
             }
