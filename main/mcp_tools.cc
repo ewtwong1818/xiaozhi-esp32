@@ -215,31 +215,36 @@ void StopAlarmRinging() {
 void OnAlarmRingTick(void* arg) {
     Application::GetInstance().Schedule([]() {
         auto& app = Application::GetInstance();
-        // 如果用戶已經喚醒小智（唔再係待機狀態），或者已經響夠 18 次（約 60 秒）
-        if (app.GetDeviceState() != kDeviceStateIdle || g_alarm_ring_count >= 18) {
-            bool woken_up_by_user = (app.GetDeviceState() != kDeviceStateIdle);
+        bool woken_up_by_user = (app.GetDeviceState() != kDeviceStateIdle);
+        // 響夠 32 個 ticks（約 6.4 秒，即兩輪嗶嗶聲），或者用戶中途叫醒/按鍵，就停止鈴聲並主動講提醒
+        if (woken_up_by_user || g_alarm_ring_ticks >= 32) {
             StopAlarmRinging();
 
-            // 如果係用戶叫醒「小愛同學」打斷鬧鐘，就由小智用廣東話講出提醒內容
-            if (woken_up_by_user) {
-                std::string msg;
-                {
-                    std::lock_guard<std::mutex> lock(g_timer_mutex);
-                    msg = g_timer_reminder_msg;
+            std::string msg;
+            {
+                std::lock_guard<std::mutex> lock(g_timer_mutex);
+                msg = g_timer_reminder_msg;
+            }
+            if (!msg.empty()) {
+                if (woken_up_by_user) {
+                    app.StopListening();
+                    app.SetDeviceState(kDeviceStateIdle);
+                    vTaskDelay(pdMS_TO_TICKS(300));
                 }
-                if (!msg.empty()) {
-                    std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講早晨並提醒佢：" + msg;
-                    app.WakeWordInvoke(prompt);
-                }
+                std::string prompt = "夠鐘喇，請直接用自然親切嘅香港廣東話大聲提醒用戶：" + msg;
+                app.WakeWordInvoke(prompt);
             }
             return;
         }
 
-        // 仲係待機無人應，繼續循環播放你首 3 秒電子鬧鐘鈴聲
-        g_alarm_ring_count++;
-        app.PlaySound(Lang::Sounds::OGG_ALARM);
+        // 每 18 個 ticks（3.6 秒）播一次 3 秒電子鬧鐘聲
+        if (g_alarm_ring_ticks % 18 == 0) {
+            app.PlaySound(Lang::Sounds::OGG_ALARM);
+        }
+        g_alarm_ring_ticks++;
     });
 }
+
 
 void OnLocalTimerExpired(void* arg) {
     Application::GetInstance().Schedule([]() {
