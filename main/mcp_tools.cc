@@ -214,6 +214,27 @@ void StopAlarmRinging() {
     }
 }
 
+esp_timer_handle_t g_speak_delay_timer = nullptr;
+
+void OnSpeakDelayExpired(void* arg) {
+    Application::GetInstance().Schedule([]() {
+        auto& app = Application::GetInstance();
+        std::string msg;
+        {
+            std::lock_guard<std::mutex> lock(g_timer_mutex);
+            msg = g_timer_reminder_msg;
+        }
+        if (!msg.empty()) {
+            // 如果仲喺聆聽等待中，先強制退回待機狀態，確保 WakeWordInvoke 100% 生效
+            if (app.GetDeviceState() != kDeviceStateIdle) {
+                app.SetDeviceState(kDeviceStateIdle);
+            }
+            std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講「Hi，起咗身喇！」並提醒佢：" + msg;
+            app.WakeWordInvoke(prompt);
+        }
+    });
+}
+
 void OnAlarmRingTick(void* arg) {
     Application::GetInstance().Schedule([]() {
         auto& app = Application::GetInstance();
@@ -223,18 +244,20 @@ void OnAlarmRingTick(void* arg) {
             StopAlarmRinging();
 
             if (woken_up_by_user) {
-                std::string msg;
-                {
-                    std::lock_guard<std::mutex> lock(g_timer_mutex);
-                    msg = g_timer_reminder_msg;
+                // 啟動一個 1.2 秒後觸發嘅獨立定時器，畀系統有足夠時間完成「叫醒切換」再開口講提醒
+                if (g_speak_delay_timer == nullptr) {
+                    esp_timer_create_args_t speak_args = {
+                        .callback = &OnSpeakDelayExpired,
+                        .arg = nullptr,
+                        .dispatch_method = ESP_TIMER_TASK,
+                        .name = "alarm_speak_delay",
+                        .skip_unhandled_events = false,
+                    };
+                    esp_timer_create(&speak_args, &g_speak_delay_timer);
+                } else {
+                    esp_timer_stop(g_speak_delay_timer);
                 }
-                if (!msg.empty()) {
-                    // 先中止當前聆聽狀態，等 0.8 秒讓音訊通道完全排空，再觸發雲端開口講廣東話
-                    app.AbortSpeaking(kAbortReasonNone);
-                    vTaskDelay(pdMS_TO_TICKS(800));
-                    std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講「Hi，起咗身喇！」並提醒佢：" + msg;
-                    app.WakeWordInvoke(prompt);
-                }
+                esp_timer_start_once(g_speak_delay_timer, 1200000ULL);  // 1.2 秒後開口講廣東話
             }
             return;
         }
