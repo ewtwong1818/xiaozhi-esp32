@@ -214,57 +214,23 @@ void StopAlarmRinging() {
     }
 }
 
-esp_timer_handle_t g_speak_delay_timer = nullptr;
-
-void OnSpeakDelayExpired(void* arg) {
-    Application::GetInstance().Schedule([]() {
-        auto& app = Application::GetInstance();
-        std::string msg;
-        {
-            std::lock_guard<std::mutex> lock(g_timer_mutex);
-            msg = g_timer_reminder_msg;
-        }
-        if (!msg.empty()) {
-            // 如果仲喺聆聽等待中，先強制退回待機狀態，確保 WakeWordInvoke 100% 生效
-            if (app.GetDeviceState() != kDeviceStateIdle) {
-                app.SetDeviceState(kDeviceStateIdle);
-            }
-            std::string prompt = "用戶啱啱叫停咗鬧鐘，請直接用自然親切嘅香港廣東話同用戶講「Hi，起咗身喇！」並提醒佢：" + msg;
-            app.WakeWordInvoke(prompt);
-        }
-    });
-}
-
 void OnAlarmRingTick(void* arg) {
     Application::GetInstance().Schedule([]() {
         auto& app = Application::GetInstance();
         bool woken_up_by_user = (app.GetDeviceState() != kDeviceStateIdle);
-        // 真鬧鐘模式：一路循環響鈴（最長 5 分鐘 = 1500 ticks），直到你叫「小愛同學」或者按鍵叫停佢先停！
+        // 一路循環響鈴（最長 5 分鐘 = 1500 ticks），直到你叫「小愛同學」或者按鍵叫停先停！
         if (woken_up_by_user || g_alarm_ring_ticks >= 1500) {
             StopAlarmRinging();
-
-            if (woken_up_by_user) {
-                // 啟動一個 1.2 秒後觸發嘅獨立定時器，畀系統有足夠時間完成「叫醒切換」再開口講提醒
-                if (g_speak_delay_timer == nullptr) {
-                    esp_timer_create_args_t speak_args = {
-                        .callback = &OnSpeakDelayExpired,
-                        .arg = nullptr,
-                        .dispatch_method = ESP_TIMER_TASK,
-                        .name = "alarm_speak_delay",
-                        .skip_unhandled_events = false,
-                    };
-                    esp_timer_create(&speak_args, &g_speak_delay_timer);
-                } else {
-                    esp_timer_stop(g_speak_delay_timer);
-                }
-                esp_timer_start_once(g_speak_delay_timer, 1200000ULL);  // 1.2 秒後開口講廣東話
-            }
             return;
         }
 
-        // 每 22 個 ticks（播 3 秒鈴聲 + 留 1.4 秒靜音空隙畀你叫「小愛同學」）一路循環響落去
-        if (g_alarm_ring_ticks % 22 == 0) {
+        int cycle_pos = g_alarm_ring_ticks % 15;
+        if (cycle_pos == 0) {
+            // 第 0.0 秒：開始播放鬧鐘鈴聲
             app.PlaySound(Lang::Sounds::OGG_ALARM);
+        } else if (cycle_pos == 5) {
+            // 第 1.0 秒：截斷後半段鈴聲，留出 2 秒完全靜音空檔畀你隨時叫「小愛同學」
+            app.GetAudioService().ResetDecoder();
         }
         g_alarm_ring_ticks++;
     });
