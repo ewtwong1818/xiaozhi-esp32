@@ -224,15 +224,12 @@ void OnAlarmRingTick(void* arg) {
             return;
         }
 
-        int cycle_pos = g_alarm_ring_ticks % 15;
-        if (cycle_pos == 0) {
-            // 第 0.0 秒：開始播放鬧鐘鈴聲
-            app.PlaySound(Lang::Sounds::OGG_ALARM);
-        } else if (cycle_pos == 5) {
-            // 第 1.0 秒：截斷後半段鈴聲，留出 2 秒完全靜音空檔畀你隨時叫「小愛同學」
-            app.GetAudioService().ResetDecoder();
-        }
-        g_alarm_ring_ticks++;
+             // 每 25 個 ticks（5.0 秒循環：播 3 秒鈴聲 + 留 2 秒完全靜音空檔）
+     if (g_alarm_ring_ticks % 25 == 0) {
+         app.PlaySound(Lang::Sounds::OGG_ALARM);
+     }
+     g_alarm_ring_ticks++;
+
     });
 }
 
