@@ -14,7 +14,7 @@ jobs:
       - name: Convert MP3 to 16kHz mono 60ms OGG Opus
         run: |
           ffmpeg -y -i wo_hai_dou.mp3 \
-            -af "apad=pad_dur=0.25" \
+            -af "adelay=150|150,atempo=0.85,apad=pad_dur=1.0" \
             -c:a libopus -ar 16000 -ac 1 -b:a 16k -frame_duration 60 \
             -application voip popup.ogg
       - name: Upload popup.ogg artifact
