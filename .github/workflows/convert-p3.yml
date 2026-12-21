@@ -10,13 +10,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install system and Python dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libopus0
-          pip install -r scripts/p3_tools/requirements.txt
+          sudo apt-get install -y ffmpeg libopus-dev pkg-config
+          if [ -f scripts/p3_tools/requirements.txt ]; then
+            pip install -r scripts/p3_tools/requirements.txt
+          else
+            pip install numpy librosa soundfile opuslib pyloudnorm tqdm
+          fi
       - name: Trim silence and convert to P3
         run: |
+          ls -la scripts/p3_tools
           ffmpeg -y -i wo_hai_dou.mp3 \
             -af "silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_threshold=-45dB" \
             -ar 16000 -ac 1 trimmed.wav
