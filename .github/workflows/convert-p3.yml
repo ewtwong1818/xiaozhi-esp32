@@ -7,24 +7,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install dependencies
+      - name: Install ffmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libopus-dev pkg-config
-          if [ -f scripts/p3_tools/requirements.txt ]; then
-            pip install -r scripts/p3_tools/requirements.txt
-          else
-            pip install numpy librosa soundfile opuslib pyloudnorm tqdm
-          fi
-      - name: Convert MP3 to P3
+          sudo apt-get install -y ffmpeg
+      - name: Convert MP3 to 16kHz mono 60ms OGG Opus
         run: |
-          ffmpeg -y -i wo_hai_dou.mp3 -ar 16000 -ac 1 trimmed.wav
-          python scripts/p3_tools/convert_audio_to_p3.py -d trimmed.wav popup.p3
-      - name: Upload popup.p3 artifact
+          ffmpeg -y -i wo_hai_dou.mp3 \
+            -af "apad=pad_dur=0.25" \
+            -c:a libopus -ar 16000 -ac 1 -b:a 16k -frame_duration 60 \
+            -application voip popup.ogg
+      - name: Upload popup.ogg artifact
         uses: actions/upload-artifact@v4
         with:
-          name: popup-p3
-          path: popup.p3
+          name: popup-ogg
+          path: popup.ogg
