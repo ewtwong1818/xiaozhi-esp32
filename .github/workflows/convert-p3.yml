@@ -14,7 +14,7 @@ jobs:
       - name: Convert MP3 to louder tight 16kHz mono 60ms OGG Opus
         run: |
           ffmpeg -y -i wo_hai_dou.mp3 \
-            -af "adelay=40|40,atempo=0.95,volume=6dB,alimiter=limit=0.95,apad=pad_dur=0.2" \
+            -af "adelay=40|40,atempo=0.95,volume=8dB,alimiter=limit=0.95,apad=pad_dur=0.3" \
             -c:a libopus -ar 16000 -ac 1 -b:a 16k -frame_duration 60 \
             -application voip popup.ogg
       - name: Upload popup.ogg artifact
