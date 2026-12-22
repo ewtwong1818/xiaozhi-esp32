@@ -982,8 +982,6 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
     // Must run in the main task with the device in idle state
     audio_service_.EncodeWakeWord();
 
-    play_popup_on_listening_ = true;
-
     // Always pass through the connecting state, even if the audio channel is
     // already opened. ContinueWakeWordInvoke() rejects any other state, so
     // skipping this transition would silently drop the wake word invocation.
@@ -997,6 +995,7 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
 #if !CONFIG_SEND_WAKE_WORD_DATA
     audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
 #endif
+
     
     if (!protocol_->IsAudioChannelOpened()) {
         // Schedule to let the state change be processed first (UI update),
