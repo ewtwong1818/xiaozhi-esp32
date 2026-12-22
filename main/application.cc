@@ -992,9 +992,9 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
         return;
     }
 
-#if !CONFIG_SEND_WAKE_WORD_DATA
-    audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
-#endif
+// #if !CONFIG_SEND_WAKE_WORD_DATA
+//     audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
+// #endif
 
     
     if (!protocol_->IsAudioChannelOpened()) {
@@ -1028,7 +1028,7 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
     }
 
     ESP_LOGI(TAG, "Wake word detected: %s", wake_word.c_str());
-#if CONFIG_SEND_WAKE_WORD_DATA
+#if 0
     // Encode and send the wake word data to the server
     while (auto packet = audio_service_.PopWakeWordPacket()) {
         protocol_->SendAudio(std::move(packet));
@@ -1039,9 +1039,10 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
 #else
     // Set flag to play popup sound after state changes to listening
     // (PlaySound here would be cleared by ResetDecoder in EnableVoiceProcessing)
-    //play_popup_on_listening_ = true;
+    play_popup_on_listening_ = true;
     SetListeningMode(GetDefaultListeningMode());
 #endif
+
 }
 
 void Application::HandleStateChangedEvent() {
