@@ -721,7 +721,11 @@ void Application::InitializeProtocol() {
                         message.find("冇嘢") != std::string::npos ||
                         message.find("唔使") != std::string::npos ||
                         message.find("退出") != std::string::npos ||
-                        message.find("收工") != std::string::npos;
+                        message.find("收工") != std::string::npos ||
+                        message == "使啦" ||
+                        message == "使啦。" ||
+                        message == "使喇" ||
+                        message == "使喇。";
                     display->AddTextGlyphs(glyphs, bpp);
                     display->SetChatMessage("user", message.c_str());
                 });
